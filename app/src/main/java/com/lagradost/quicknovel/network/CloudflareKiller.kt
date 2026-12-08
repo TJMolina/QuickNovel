@@ -14,6 +14,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.*
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.jsoup.Jsoup
 import java.util.concurrent.ConcurrentHashMap
 
@@ -31,22 +32,21 @@ class CloudflareKiller : Interceptor {
     /** In-memory cache for cookies and headers associated with each host*/
     val savedSessions = ConcurrentHashMap<String, HostSession>()
 
-    private fun getSession(host: String, url: String): HostSession {
-        return savedSessions[host] ?: HostSession(
+    private fun getSession(url: HttpUrl): HostSession {
+        return savedSessions[url.host] ?: HostSession(
             getAllCookiesForUrl(url),
-            WebViewResolver.capturedHeaders[host] ?: emptyMap()
+            WebViewResolver.capturedHeaders[url.host] ?: emptyMap()
         )
     }
 
     override fun intercept(chain: Interceptor.Chain): Response = runBlocking {
         val request = chain.request()
-        val url = request.url.toString()
         val host = request.url.host
 
         val selectorToWait = request.header(CommonHeaders.cloudflareKillerWaitSelectorHeader)
         val scriptToWait = request.header(CommonHeaders.cloudflareKillerWaitScriptHeader)
         
-        val session = getSession(host, url)
+        val session = getSession(request.url)
         var initialCookies = session.cookies
         var initialHeaders = session.headers
 
@@ -67,7 +67,7 @@ class CloudflareKiller : Interceptor {
 
         // Bypass needed. Locked section to prevent multiple WebViews from opening
         mutex.withLock {
-            val lockedSession = getSession(host, url)
+            val lockedSession = getSession(request.url)
             initialCookies = lockedSession.cookies
             initialHeaders = lockedSession.headers
 
@@ -175,9 +175,6 @@ class CloudflareKiller : Interceptor {
         selectorToFinish: String? = null,
         scriptToFinish: String? = null
     ): Response {
-        val url = request.url.toString()
-        val host = request.url.host
-
         Log.d(TAG, "Loading webview to solve cloudflare for ${request.url}")
         val resolvedRequest = WebViewResolver(
             selectorToFinish = selectorToFinish,
@@ -188,10 +185,11 @@ class CloudflareKiller : Interceptor {
             /**
              * Returns true if the cf cookies were successfully fetched from the CookieManager
              * */
-            getAllCookiesForUrl(request.url.toString()).containsKey("cf_clearance")
+            getAllCookiesForUrl(request.url).containsKey("cf_clearance")
         }
 
-        val cookies = getAllCookiesForUrl(url)
+        val host = request.url.host
+        val cookies = getAllCookiesForUrl(request.url)
         val headers = WebViewResolver.capturedHeaders[host] ?: emptyMap()
         savedSessions[host] = HostSession(cookies, headers)
 

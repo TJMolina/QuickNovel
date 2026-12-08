@@ -141,30 +141,30 @@ class WebViewResolver(
         }
     }
 
-    private fun buildWellFormedRequest(baseRequest: Request?, targetUrl: String): Request {
-        val cookies = getAllCookiesForUrl(targetUrl)
-        val host = targetUrl.toUrl()?.host ?: ""
+    private fun buildWellFormedRequest(baseRequest: Request): Request {
+        val cookies = getAllCookiesForUrl(baseRequest.url)
+        val host = baseRequest.url.host
         val captured = capturedHeaders[host] ?: emptyMap()
         val headerMap = mutableMapOf<String, String>()
 
-        baseRequest?.headers?.forEach { (k, v) ->
+        //add original headers
+        baseRequest.headers.forEach { (k, v) ->
             if (!k.equals("Cookie", ignoreCase = true)) {
                 headerMap[k] = v
             }
         }
 
+        //add new headers
         captured.forEach { (k, v) ->
             headerMap[k] = v
         }
 
+        //add cookies
         if (cookies.isNotEmpty()) {
             headerMap["Cookie"] = cookies.toCookieString()
         }
 
-        val reqUrl = baseRequest?.url?.toString() ?: targetUrl
-        val reqMethod = baseRequest?.method ?: "GET"
-
-        return requestCreator(reqMethod, reqUrl, headerMap)
+        return requestCreator(baseRequest.method, baseRequest.url.toString(), headerMap)
     }
 
     suspend fun getWellFormedRequest(
@@ -174,7 +174,7 @@ class WebViewResolver(
         val url = request.url.toString()
         val result = resolveUsingWebView(request, requestCallBack)
         val baseReq = (result.first as? Request) ?: requestCreator(request.method, url, request.headers.toMap())
-        return buildWellFormedRequest(baseReq, url)
+        return buildWellFormedRequest(baseReq)
     }
 
     suspend fun getHtml(
@@ -259,7 +259,7 @@ class WebViewResolver(
                                 capturedHeaders[runCatching { URI(webViewUrl).host }.getOrNull() ?: ""] = request.requestHeaders
                             }
 
-                            if (webViewUrl.equals(url, ignoreCase = true) || webViewUrl.trimEnd('/') == url.trimEnd('/')) {
+                            if (webViewUrl.trimEnd('/').equals(url.trimEnd('/'), ignoreCase = true)) {
                                 fixedRequest = req
                             }
 

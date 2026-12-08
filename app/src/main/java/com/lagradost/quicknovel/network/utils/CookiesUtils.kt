@@ -34,13 +34,12 @@ object CookiesUtils {
      * Retrieves cookies from the system's CookieManager for both the root domain
      * and the specific subdomain to ensure a complete session
      */
-    fun getAllCookiesForUrl(url: String): Map<String, String> {
+    fun getAllCookiesForUrl(uri: HttpUrl): Map<String, String> {
         val manager = CookieManager.getInstance()
-        val uri = url.toHttpUrlOrNull() ?: return emptyMap()
 
         val rootDomain = uri.topPrivateDomain() ?: uri.host
         val rootCookies = parseCookieMap(manager.getCookie("${uri.scheme}://$rootDomain"))
-        val subCookies = parseCookieMap(manager.getCookie(url))
+        val subCookies = parseCookieMap(manager.getCookie(uri.toString()))
 
         return (rootCookies + subCookies).filter { it.value.isNotBlank() }
     }
